@@ -1,0 +1,86 @@
+CREATE TABLE departments (
+    dept_id   NUMBER PRIMARY KEY,
+    dept_name VARCHAR2(100) NOT NULL,
+    building  VARCHAR2(50),
+    budget    NUMBER(12,2)
+);
+
+CREATE TABLE lecturers (
+    lecturer_id NUMBER PRIMARY KEY,
+    full_name   VARCHAR2(100) NOT NULL,
+    email       VARCHAR2(100) UNIQUE,
+    phone       VARCHAR2(20),
+    salary      NUMBER(10,2),
+    dept_id     NUMBER,
+    CONSTRAINT fk_lecturers_dept FOREIGN KEY (dept_id) REFERENCES departments(dept_id)
+);
+
+
+CREATE ROLE dept_access_role;
+
+
+GRANT CREATE SESSION TO dept_access_role;
+GRANT SELECT, INSERT, UPDATE ON departments TO dept_access_role;
+GRANT SELECT, INSERT, UPDATE ON lecturers TO dept_access_role;
+
+
+CREATE USER department_user IDENTIFIED BY DeptPass123
+DEFAULT TABLESPACE users
+QUOTA 10M ON users;
+
+
+GRANT dept_access_role TO department_user;
+
+SHOW PARAMETER resource_limit;
+
+CREATE PROFILE dept_user_profile LIMIT
+    SESSIONS_PER_USER 3
+    IDLE_TIME 15
+    FAILED_LOGIN_ATTEMPTS 3
+    PASSWORD_LOCK_TIME 1
+    PASSWORD_LIFE_TIME 90;
+
+ALTER USER department_user PROFILE dept_user_profile;
+
+SELECT username, profile, account_status
+FROM dba_users
+WHERE username = 'DEPARTMENT_USER';
+
+SELECT resource_name, resource_type, limit
+FROM dba_profiles
+WHERE profile = 'DEPT_USER_PROFILE'
+AND resource_name IN ('SESSIONS_PER_USER', 'IDLE_TIME', 'FAILED_LOGIN_ATTEMPTS', 'PASSWORD_LOCK_TIME', 'PASSWORD_LIFE_TIME');
+
+SELECT username, profile, account_status
+FROM dba_users
+WHERE username = 'DEPARTMENT_USER';
+
+REVOKE UPDATE ON lecturers FROM dept_access_role;
+
+ALTER USER department_user ACCOUNT LOCK;
+
+SELECT username, account_status, lock_date
+FROM dba_users
+WHERE username = 'DEPARTMENT_USER';
+
+SELECT * FROM departments;
+SELECT * FROM lecturers;
+
+
+CREATE OR REPLACE VIEW vw_dept_lecturers_public AS
+SELECT
+    d.dept_id,
+    d.dept_name,
+    d.building,
+    COUNT(l.lecturer_id) AS total_lecturers,
+    CASE
+        WHEN COUNT(l.lecturer_id) >= 2 THEN 'Well Staffed'
+        ELSE 'Needs More Lecturers'
+    END AS staffing_status
+FROM departments d
+LEFT JOIN lecturers l ON d.dept_id = l.dept_id
+GROUP BY d.dept_id, d.dept_name, d.building
+ORDER BY total_lecturers DESC;
+
+
+SELECT * FROM vw_dept_lecturers_public;
