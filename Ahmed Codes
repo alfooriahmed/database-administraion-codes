@@ -1,0 +1,307 @@
+This is the task1.4 codes:
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+
+public class DatabaseConnection {
+
+    public static void main(String[] args) {
+
+        // Oracle Database server details
+        String url = "jdbc:oracle:thin:@//172.20.10.7:1521/XEPDB1";
+        String username = "STUDENT";
+        String password = "Student01";
+
+        try {
+            // Load Oracle JDBC driver
+            Class.forName("oracle.jdbc.driver.OracleDriver");
+
+            // Connect to Oracle Database
+            Connection connection = DriverManager.getConnection(
+                url, username, password
+            );
+
+            System.out.println("Connection successful!");
+            System.out.println("Connected to Oracle Database Server!");
+
+            // Close the connection
+            connection.close();
+
+        } catch (Exception e) {
+
+            System.out.println("Connection failed!");
+            System.out.println(e.getMessage());
+        }
+    }
+}
+
+
+
+
+This is the task1.5 codes:
+
+SQL> CREATE TABLE STUDENTS (
+  2      Student_ID NUMBER(6) PRIMARY KEY,
+  3      First_Name VARCHAR2(50) NOT NULL,
+  4      Last_Name VARCHAR2(50) NOT NULL,
+  5      Email VARCHAR2(100) UNIQUE,
+  6      Phone VARCHAR2(20),
+  7      Date_Of_Birth DATE,
+  8      Gender VARCHAR2(10)
+  9  );
+
+ALTER TABLESPACE STUDENT_DATA READ ONLY;
+ALTER TABLESPACE STUDENT_DATA READ WRITE;
+ALTER USER STUDENT DEFAULT TABLESPACE STUDENT_DATA;
+DROP TABLESPACE STUDENT_DATA;
+
+
+
+
+
+
+
+This is Task2 codes:
+SQL> CONN SYSTEM/29982732@localhost:1521/XEPDB1
+CREATE USER STUDENT IDENTIFIED BY Student01;
+
+SQL>CREATE ROLE STUDENT_ROLE;
+
+SQL> GRANT CREATE SESSION, CREATE TABLE TO STUDENT_ROLE;
+SQL> GRANT STUDENT_ROLE TO STUDENT;
+
+SQL> CREATE PROFILE STUDENT_PROFILE LIMIT
+  2  FAILED_LOGIN_ATTEMPTS 3
+  3  PASSWORD_LIFE_TIME 90
+  4  SESSIONS_PER_USER 2;
+
+SQL> ALTER SYSTEM SET RESOURCE_LIMIT = TRUE;
+SQL> ALTER USER STUDENT PROFILE STUDENT_PROFILE;
+
+SQL> GRANT CREATE VIEW TO STUDENT_ROLE;
+SQL> GRANT CREATE PROCEDURE TO STUDENT_ROLE;
+
+SQL> CONN STUDENT/Student01@localhost:1521/XEPDB1
+Connected.
+SQL> CREATE TABLE STUDENTS (
+  2      Student_ID NUMBER(6) PRIMARY KEY,
+  3      First_Name VARCHAR2(50) NOT NULL,
+  4      Last_Name VARCHAR2(50) NOT NULL,
+  5      Email VARCHAR2(100) UNIQUE,
+  6      Phone VARCHAR2(20),
+  7      Date_Of_Birth DATE,
+  8      Gender VARCHAR2(10)
+  9  );
+
+
+SQL> ed
+Wrote file afiedt.buf
+
+  1  CREATE TABLE ENROLLMENTS (
+  2      Enrollment_ID NUMBER(6) PRIMARY KEY,
+  3      Student_ID NUMBER(6) NOT NULL,
+  4      Section_ID NUMBER(6) NOT NULL,
+  5      Enrollment_Date DATE DEFAULT SYSDATE,
+  6      Enrollment_Status VARCHAR2(20) DEFAULT 'Enrolled',
+  7      Grade NUMBER(5,2),
+  8      CONSTRAINT fk_enrollment_student
+  9          FOREIGN KEY (Student_ID)
+ 10          REFERENCES STUDENTS(Student_ID),
+ 11      CONSTRAINT uq_student_section
+ 12          UNIQUE (Student_ID, Section_ID)
+ 13* )
+SQL> /
+
+This the CMD codes: 
+cd /d C:\downloads\oracle_projects
+sqlldr userid=STUDENT/Student01@localhost:1521/XEPDB1 control=students.ctl log=students.log skip=1
+
+
+This the control file code:
+LOAD DATA
+INFILE 'students.csv'
+INTO TABLE STUDENTS
+APPEND
+FIELDS TERMINATED BY ','
+OPTIONALLY ENCLOSED BY '"'
+TRAILING NULLCOLS
+(
+    STUDENT_ID,
+    FIRST_NAME,
+    LAST_NAME,
+    EMAIL,
+    PHONE,
+    DATE_OF_BIRTH DATE "DD/MM/YYYY",
+    GENDER
+)
+
+This is for the second table(enrollments)
+cd /d C:\downloads\oracle_projects
+sqlldr userid=STUDENT/Student01@localhost:1521/XEPDB1 control=students.ctl log=students.log skip=1
+
+The control file codes: 
+LOAD DATA
+INFILE 'enrollments.csv'
+INTO TABLE ENROLLMENTS
+APPEND
+FIELDS TERMINATED BY ','
+OPTIONALLY ENCLOSED BY '"'
+TRAILING NULLCOLS
+(
+    ENROLLMENT_ID,
+    STUDENT_ID,
+    SECTION_ID,
+    ENROLLMENT_DATE DATE "DD/MM/YYYY",
+    ENROLLMENT_STATUS,
+    GRADE
+)
+
+The code of the complex view:
+SQL> CREATE OR REPLACE VIEW STUDENT_ENROLLMENT_VIEW AS
+  2  SELECT
+  3      S.STUDENT_ID,
+  4      S.FIRST_NAME,
+  5      S.LAST_NAME,
+  6      E.ENROLLMENT_ID,
+  7      E.SECTION_ID,
+  8      E.ENROLLMENT_DATE,
+  9      E.ENROLLMENT_STATUS
+ 10  FROM STUDENTS S
+ 11  JOIN ENROLLMENTS E
+ 12  ON S.STUDENT_ID = E.STUDENT_ID;
+
+
+The code of task2c:
+
+import sqlite3
+from flask import Flask
+
+app = Flask(__name__)
+
+# Connect to the SQLite database
+def get_db_connection():
+    conn = sqlite3.connect('university.db')
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+# Create database tables and insert records
+def create_database():
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    # Create STUDENTS table
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS STUDENTS (
+        STUDENT_ID INTEGER PRIMARY KEY,
+        FIRST_NAME TEXT,
+        LAST_NAME TEXT,
+        EMAIL TEXT,
+        PHONE TEXT,
+        DATE_OF_BIRTH TEXT,
+        GENDER TEXT
+    )
+    """)
+
+    # Create ENROLLMENTS table
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS ENROLLMENTS (
+        ENROLLMENT_ID INTEGER PRIMARY KEY,
+        STUDENT_ID INTEGER,
+        SECTION_ID INTEGER,
+        ENROLLMENT_DATE TEXT,
+        ENROLLMENT_STATUS TEXT,
+        GRADE REAL,
+        FOREIGN KEY (STUDENT_ID) REFERENCES STUDENTS(STUDENT_ID)
+    )
+    """)
+
+    # Insert student records
+    cursor.executemany("""
+    INSERT OR IGNORE INTO STUDENTS VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, [
+        (1001, 'Ahmed', 'Ali', 'ahmed@example.com', '91234567', '2004-05-12', 'Male'),
+        (1002, 'Sara', 'Khalid', 'sara@example.com', '92345678', '2003-08-20', 'Female'),
+        (1003, 'Omar', 'Salim', 'omar@example.com', '93456789', '2004-01-15', 'Male'),
+        (1004, 'Fatma', 'Hamad', 'fatma@example.com', '94567890', '2003-11-02', 'Female'),
+        (1005, 'Khalid', 'Said', 'khalid@example.com', '95678901', '2004-03-25', 'Male')
+    ])
+
+    # Insert enrollment records
+    cursor.executemany("""
+    INSERT OR IGNORE INTO ENROLLMENTS VALUES (?, ?, ?, ?, ?, ?)
+    """, [
+        (2001, 1001, 101, '2026-09-01', 'Active', 85),
+        (2002, 1002, 102, '2026-09-02', 'Active', 92),
+        (2003, 1003, 103, '2026-09-03', 'Active', 78),
+        (2004, 1004, 104, '2026-09-04', 'Completed', 95),
+        (2005, 1005, 105, '2026-09-05', 'Active', 88)
+    ])
+
+    # Create a view that excludes sensitive student information
+    cursor.execute("""
+    CREATE VIEW IF NOT EXISTS STUDENT_ENROLLMENT_VIEW AS
+    SELECT
+        S.STUDENT_ID,
+        S.FIRST_NAME,
+        S.LAST_NAME,
+        E.ENROLLMENT_ID,
+        E.SECTION_ID,
+        E.ENROLLMENT_DATE,
+        E.ENROLLMENT_STATUS
+    FROM STUDENTS S
+    JOIN ENROLLMENTS E
+    ON S.STUDENT_ID = E.STUDENT_ID
+    """)
+
+    conn.commit()
+    conn.close()
+
+
+# Display the database view in the browser
+@app.route('/')
+def home():
+    conn = get_db_connection()
+    records = conn.execute(
+        'SELECT * FROM STUDENT_ENROLLMENT_VIEW'
+    ).fetchall()
+    conn.close()
+
+    html = """
+    <h1>College Database System</h1>
+    <h2>Student Enrollment Records</h2>
+    <table border="1" cellpadding="10">
+        <tr>
+            <th>Student ID</th>
+            <th>First Name</th>
+            <th>Last Name</th>
+            <th>Enrollment ID</th>
+            <th>Section ID</th>
+            <th>Enrollment Date</th>
+            <th>Status</th>
+        </tr>
+    """
+
+    for record in records:
+        html += "<tr>"
+        for value in record:
+            html += f"<td>{value}</td>"
+        html += "</tr>"
+
+    html += "</table>"
+    return html
+
+
+if __name__ == '__main__':
+    create_database()
+    app.run(debug=True)
+
+
+the cmd commend of task2c:
+
+C:\downloads\Task2C>python app.py
+ * Serving Flask app 'app'
+ * Debug mode: on
+WARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.
+ * Running on http://127.0.0.1:5000
+Press CTRL+C to quit
