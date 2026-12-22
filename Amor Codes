@@ -1,0 +1,272 @@
+lsnrctl status 
+
+sqlplus / as sysdba 
+
+ALTER SESSION SET CONTAINER = FREEPDB1; 
+CREATE ROLE uni_reg_role; 
+GRANT CREATE SESSION, CREATE TABLE, CREATE VIEW 
+TO uni_reg_role; 
+
+SET VERIFY OFF 
+ACCEPT user_password CHAR PROMPT 'Enter new password: ' HIDE 
+CREATE USER uni_reg IDENTIFIED BY "&user_password" 
+    DEFAULT TABLESPACE users 
+    QUOTA 10M ON users; 
+GRANT uni_reg_role TO uni_reg; 
+
+SHOW PARAMETER resource_limit 
+CREATE PROFILE uni_reg_profile LIMIT 
+    SESSIONS_PER_USER 2 
+    FAILED_LOGIN_ATTEMPTS 5 
+    PASSWORD_LOCK_TIME 1/24 
+    PASSWORD_LIFE_TIME 90; 
+ALTER USER uni_reg PROFILE uni_reg_profile; 
+
+SET LINESIZE 150 
+COLUMN username FORMAT A20 
+COLUMN profile FORMAT A25 
+COLUMN account_status FORMAT A20 
+SELECT username, profile, account_status 
+FROM dba_users WHERE username = 'UNI_REG'; 
+
+ALTER USER uni_reg ACCOUNT LOCK; 
+SELECT username, account_status 
+FROM dba_users WHERE username = 'UNI_REG'; 
+ALTER USER uni_reg ACCOUNT UNLOCK; 
+SELECT username, account_status 
+FROM dba_users WHERE username = 'UNI_REG'; 
+
+PASSWORD uni_reg 
+EXIT 
+
+sqlplus -L uni_reg@//localhost:1521/FREEPDB1 
+
+SHOW USER 
+
+CREATE TABLE courses ( 
+    course_id NUMBER PRIMARY KEY, 
+    department_id NUMBER NOT NULL, 
+    course_name VARCHAR2(100) NOT NULL, 
+    course_code VARCHAR2(20) UNIQUE NOT NULL, 
+    credit_hours NUMBER(2) NOT NULL, 
+    CONSTRAINT fk_course_department 
+        FOREIGN KEY (department_id) 
+        REFERENCES departments(department_id) 
+); 
+
+CREATE TABLE sections ( 
+    section_id NUMBER PRIMARY KEY, 
+    course_id NUMBER NOT NULL, 
+    lecturer_id NUMBER NOT NULL, 
+    semester VARCHAR2(20) NOT NULL, 
+    academic_year VARCHAR2(20) NOT NULL, 
+    room_number VARCHAR2(20) NOT NULL, 
+    capacity NUMBER(3) NOT NULL, 
+    CONSTRAINT fk_section_course 
+        FOREIGN KEY (course_id) 
+        REFERENCES courses(course_id) 
+); 
+
+OPTIONS (SKIP=1) 
+LOAD DATA 
+INFILE 'courses.csv' 
+INTO TABLE courses 
+FIELDS TERMINATED BY ',' 
+OPTIONALLY ENCLOSED BY '"' 
+TRAILING NULLCOLS 
+( 
+    course_id, 
+    department_id, 
+    course_name, 
+    course_code, 
+    credit_hours 
+) 
+
+OPTIONS (SKIP=1) 
+LOAD DATA 
+INFILE 'sections.csv' 
+INTO TABLE sections 
+FIELDS TERMINATED BY ',' 
+OPTIONALLY ENCLOSED BY '"' 
+TRAILING NULLCOLS 
+( 
+    section_id, 
+    course_id, 
+    lecturer_id, 
+    semester, 
+    academic_year, 
+    room_number, 
+    capacity 
+) 
+
+set LOCAL=localhost:1521/FREEPDB1 
+sqlldr userid=uni_reg control=courses.ctl log=courses.log 
+
+sqlldr userid=uni_reg control=sections.ctl log=sections.log 
+
+SET LINESIZE 150 
+SET PAGESIZE 50 
+COLUMN course_name FORMAT A30 
+COLUMN course_code FORMAT A15 
+SELECT * FROM courses ORDER BY course_id; 
+
+COLUMN semester FORMAT A12 
+COLUMN academic_year FORMAT A15 
+COLUMN room_number FORMAT A12 
+SELECT * FROM sections ORDER BY section_id; 
+
+CREATE VIEW course_section_view AS 
+SELECT c.course_code, c.course_name, s.section_id, 
+       s.semester, s.academic_year, c.credit_hours, 
+       COUNT(*) OVER (PARTITION BY c.course_id) AS total_sections 
+FROM courses c 
+JOIN sections s ON c.course_id = s.course_id 
+WITH READ ONLY; 
+
+SET LINESIZE 180 
+COLUMN course_name FORMAT A30 
+COLUMN course_code FORMAT A12 
+COLUMN semester FORMAT A10 
+COLUMN academic_year FORMAT A15 
+SELECT * FROM course_section_view ORDER BY section_id; 
+
+python -m pip show Flask 
+
+notepad app.py 
+
+from flask import Flask, render_template_string 
+import sqlite3 
+ 
+app = Flask(__name__) 
+ 
+conn = sqlite3.connect("courses_sections.db") 
+cursor = conn.cursor() 
+cursor.execute("PRAGMA foreign_keys = ON") 
+
+cursor.execute(""" 
+CREATE TABLE IF NOT EXISTS courses ( 
+    course_id INTEGER PRIMARY KEY, 
+    department_id INTEGER NOT NULL, 
+    course_name TEXT NOT NULL, 
+    course_code TEXT UNIQUE NOT NULL, 
+    credit_hours INTEGER NOT NULL 
+) 
+""") 
+
+cursor.execute(""" 
+CREATE TABLE IF NOT EXISTS sections ( 
+    section_id INTEGER PRIMARY KEY, 
+    course_id INTEGER NOT NULL, 
+    lecturer_id INTEGER NOT NULL, 
+    semester TEXT NOT NULL, 
+    academic_year TEXT NOT NULL, 
+    room_number TEXT NOT NULL, 
+    capacity INTEGER NOT NULL, 
+    FOREIGN KEY (course_id) 
+    REFERENCES courses(course_id) 
+) 
+""") 
+
+courses = [ 
+    (201, 101, "Database Administration", "IT301", 3), 
+    (202, 102, "Business Management", "BA201", 3), 
+    (203, 103, "Engineering Mathematics", "EN201", 4), 
+    (204, 104, "Financial Accounting", "AC201", 3), 
+    (205, 105, "Computer Programming", "CS201", 4), 
+    (206, 101, "Network Security", "IT302", 3), 
+    (207, 102, "Marketing Management", "BA202", 3), 
+    (208, 103, "Engineering Design", "EN202", 4), 
+    (209, 104, "Cost Accounting", "AC202", 3), 
+    (210, 105, "Data Structures", "CS202", 4) 
+] 
+
+cursor.executemany(""" 
+INSERT OR IGNORE INTO courses 
+VALUES (?, ?, ?, ?, ?) 
+""", courses) 
+ 
+cursor.executemany(""" 
+INSERT OR IGNORE INTO sections 
+VALUES (?, ?, ?, ?, ?, ?, ?) 
+""", sections) 
+
+cursor.execute("SELECT COUNT(*) FROM courses") 
+print("Total Courses:", cursor.fetchone()[0]) 
+cursor.execute("SELECT COUNT(*) FROM sections") 
+print("Total Sections:", cursor.fetchone()[0]) 
+
+cursor.execute(""" 
+CREATE VIEW IF NOT EXISTS section_view AS 
+SELECT section_id, 
+       course_id, 
+       semester, 
+       academic_year 
+FROM sections 
+""") 
+print("View created: section_view") 
+conn.commit() 
+conn.close() 
+
+@app.route("/") 
+def home(): 
+    conn = sqlite3.connect("courses_sections.db") 
+    cursor = conn.cursor() 
+ 
+    cursor.execute("SELECT * FROM courses ORDER BY course_id") 
+    courses = cursor.fetchall() 
+ 
+    cursor.execute("SELECT * FROM sections ORDER BY section_id") 
+    sections = cursor.fetchall() 
+ 
+    cursor.execute("SELECT * FROM section_view ORDER BY section_id") 
+    view_records = cursor.fetchall() 
+ 
+    conn.close() 
+
+if __name__ == "__main__": 
+    app.run(debug=False) 
+
+python app.py 
+
+SELECT * FROM courses ORDER BY course_id; 
+
+SELECT * FROM sections ORDER BY section_id; 
+
+SELECT * FROM section_view ORDER BY section_id; 
+
+CREATE DIRECTORY backup_dir 
+AS 'C:\OracleBackup'; 
+ 
+GRANT READ, WRITE ON DIRECTORY backup_dir 
+TO uni_reg; 
+
+expdp uni_reg@//localhost:1521/FREEPDB1 DIRECTORY=backup_dir DUMPFILE=university_backup.dmp LOGFILE=university_backup.log TABLES=courses,sections 
+
+DELETE FROM sections 
+WHERE section_id = 301; 
+ 
+COMMIT; 
+
+SELECT * FROM sections 
+WHERE section_id = 301; 
+ 
+SELECT COUNT(*) FROM sections; 
+
+impdp uni_reg@//localhost:1521/FREEPDB1 DIRECTORY=backup_dir DUMPFILE=university_backup.dmp LOGFILE=university_recovery.log TABLES=sections REMAP_TABLE=sections:sections_recovery EXCLUDE=CONSTRAINT,REF_CONSTRAINT,INDEX 
+
+INSERT INTO sections 
+SELECT * 
+FROM sections_recovery 
+WHERE section_id = 301 
+AND NOT EXISTS ( 
+    SELECT 1 
+    FROM sections 
+    WHERE section_id = 301 
+); 
+
+SELECT * FROM sections 
+WHERE section_id = 301; 
+ 
+SELECT COUNT(*) FROM sections; 
+
+COMMIT; 
